@@ -16,6 +16,7 @@ import com.example.ops.module.alarm.mapper.AlarmRecordMapper;
 import com.example.ops.module.alarm.service.AlarmRecordService;
 import com.example.ops.module.alarm.service.AlarmRuleService;
 import com.example.ops.module.alarm.vo.AlarmRecordVO;
+import com.example.ops.module.alarm.vo.AlarmRuleVO;
 import com.example.ops.module.device.entity.DeviceAsset;
 import com.example.ops.module.device.mapper.DeviceAssetMapper;
 import com.example.ops.module.device.service.DeviceAssetService;
@@ -219,7 +220,7 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
                 : deviceAssetMapper.selectBatchIds(deviceIds).stream().collect(Collectors.toMap(DeviceAsset::getId, d -> d));
         Map<Long, String> ruleMap = ruleIds.isEmpty() ? Collections.emptyMap()
                 : ruleIds.stream().collect(Collectors.toMap(rid -> rid, rid -> {
-                    AlarmRule r = alarmRuleService.get(rid);
+                    AlarmRuleVO r = alarmRuleService.get(rid);
                     return r == null ? "" : r.getRuleName();
                 }));
         Map<Long, String> userMap = userIds.isEmpty() ? Collections.emptyMap()

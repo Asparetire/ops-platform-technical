@@ -6,10 +6,12 @@ import com.example.ops.common.constants.CommonConstants;
 import com.example.ops.common.exception.BusinessException;
 import com.example.ops.common.page.PageResult;
 import com.example.ops.common.result.ResultCode;
+import com.example.ops.module.alarm.dto.AlarmCloseDTO;
 import com.example.ops.module.alarm.dto.CreateWorkOrderFromAlarmDTO;
 import com.example.ops.module.alarm.entity.AlarmRecord;
 import com.example.ops.module.alarm.enums.AlarmStatusEnum;
 import com.example.ops.module.alarm.mapper.AlarmRecordMapper;
+import com.example.ops.module.alarm.service.AlarmRecordService;
 import com.example.ops.module.device.entity.DeviceAsset;
 import com.example.ops.module.device.mapper.DeviceAssetMapper;
 import com.example.ops.module.user.entity.SysUser;
@@ -49,6 +51,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     private final WorkOrderMapper workOrderMapper;
     private final WorkOrderLogMapper workOrderLogMapper;
     private final AlarmRecordMapper alarmRecordMapper;
+    private final AlarmRecordService alarmRecordService;
     private final DeviceAssetMapper deviceAssetMapper;
     private final SysUserMapper sysUserMapper;
 
@@ -173,8 +176,20 @@ public class WorkOrderServiceImpl implements WorkOrderService {
             wo.setFinishedAt(LocalDateTime.now());
         }
         workOrderMapper.updateById(wo);
+        // 审核通过自动关闭关联告警,触发设备状态恢复闭环
+        if (target == WorkOrderStatusEnum.CLOSED && wo.getAlarmId() != null) {
+            closeLinkedAlarm(wo.getAlarmId(), wo.getOrderNo());
+        }
         writeLog(id, from, target.name(),
                 target == WorkOrderStatusEnum.CLOSED ? "审核通过" : "审核驳回", dto.getRemark());
+    }
+
+    private void closeLinkedAlarm(Long alarmId, String orderNo) {
+        AlarmRecord alarm = alarmRecordMapper.selectById(alarmId);
+        if (alarm == null || AlarmStatusEnum.CLOSED.equals(alarm.getStatus())) return;
+        AlarmCloseDTO closeDto = new AlarmCloseDTO();
+        closeDto.setCloseReason("工单 " + orderNo + " 审核通过自动关闭");
+        alarmRecordService.close(alarmId, closeDto);
     }
 
     @Override

@@ -20,6 +20,9 @@ import com.example.ops.module.alarm.vo.AlarmRuleVO;
 import com.example.ops.module.device.entity.DeviceAsset;
 import com.example.ops.module.device.mapper.DeviceAssetMapper;
 import com.example.ops.module.device.service.DeviceAssetService;
+import com.example.ops.module.knowledge.dto.AskQuestionDTO;
+import com.example.ops.module.knowledge.service.KnowledgeService;
+import com.example.ops.module.knowledge.vo.AiSuggestionVO;
 import com.example.ops.module.metric.entity.DeviceMetric;
 import com.example.ops.module.metric.mapper.DeviceMetricMapper;
 import com.example.ops.module.user.entity.SysUser;
@@ -47,6 +50,7 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
     private final DeviceMetricMapper deviceMetricMapper;
     private final SysUserMapper sysUserMapper;
     private final DeviceAssetService deviceAssetService;
+    private final KnowledgeService knowledgeService;
 
     @Override
     public PageResult<AlarmRecordVO> page(AlarmRecordQueryDTO query) {
@@ -203,6 +207,41 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
     public Long countUnhandled() {
         return alarmRecordMapper.selectCount(new LambdaQueryWrapper<AlarmRecord>()
                 .in(AlarmRecord::getStatus, AlarmStatusEnum.UNHANDLED, AlarmStatusEnum.PROCESSING));
+    }
+
+    @Override
+    public AiSuggestionVO getAiSuggestion(Long id) {
+        AlarmRecord record = alarmRecordMapper.selectById(id);
+        if (record == null) throw new BusinessException(ResultCode.NOT_FOUND, "告警不存在");
+        DeviceAsset device = deviceAssetMapper.selectById(record.getDeviceId());
+        String deviceName = device == null ? "未知" : device.getDeviceName();
+        String deviceCode = device == null ? "未知" : device.getDeviceCode();
+        String deviceType = device == null ? "未知" : device.getDeviceType();
+
+        String ruleName = "";
+        String ruleDesc = "";
+        if (record.getRuleId() != null) {
+            AlarmRuleVO rule = alarmRuleService.get(record.getRuleId());
+            if (rule != null) {
+                ruleName = rule.getRuleName();
+                ruleDesc = String.format("%s %s%s", rule.getOperator(), rule.getThreshold(),
+                        record.getMetricType() == null ? "" : "");
+            }
+        }
+
+        StringBuilder ctx = new StringBuilder();
+        ctx.append("告警编号: ").append(record.getAlarmNo()).append("\n");
+        ctx.append("设备: ").append(deviceName).append(" (").append(deviceCode).append(", 类型: ").append(deviceType).append(")\n");
+        ctx.append("告警等级: ").append(record.getAlarmLevel()).append("\n");
+        ctx.append("指标: ").append(record.getMetricType()).append(" 当前值 ").append(record.getMetricValue()).append("\n");
+        if (!ruleName.isEmpty()) ctx.append("触发规则: ").append(ruleName).append(" (").append(ruleDesc).append(")\n");
+        ctx.append("告警内容: ").append(record.getAlarmContent());
+
+        AskQuestionDTO req = new AskQuestionDTO();
+        req.setQuestion(String.format("设备类型为 %s 的设备出现 %s 告警,应如何排查处理?", deviceType, record.getMetricType()));
+        req.setContext(ctx.toString());
+        req.setTopK(5);
+        return knowledgeService.ask(req);
     }
 
     private AlarmRecordVO toVO(AlarmRecord record) {

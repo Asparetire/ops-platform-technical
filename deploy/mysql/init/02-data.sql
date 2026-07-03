@@ -37,7 +37,9 @@ INSERT INTO sys_permission (id, permission_code, permission_name, type, parent_i
 (21, 'audit:view',         '审计查看',   'API', NULL, '/audit-logs',    NOW()),
 (22, 'user:list',          '用户列表',   'API', NULL, '/users',          NOW()),
 (23, 'user:manage',        '用户管理',   'API', NULL, '/users',          NOW()),
-(24, 'role:manage',        '角色管理',   'API', NULL, '/users/roles',    NOW());
+(24, 'role:manage',        '角色管理',   'API', NULL, '/users/roles',    NOW()),
+(25, 'knowledge:manage',  '知识库管理', 'API', NULL, '/knowledge',      NOW()),
+(26, 'knowledge:query',   '知识库查询', 'API', NULL, '/knowledge',      NOW());
 
 -- ---------- 角色-权限 ----------
 -- ADMIN: 全部
@@ -46,15 +48,15 @@ SELECT 1, id FROM sys_permission;
 
 -- MANAGER
 INSERT INTO sys_role_permission (role_id, permission_id) VALUES
-(2,1),(2,2),(2,3),(2,5),(2,6),(2,7),(2,9),(2,10),(2,11),(2,12),(2,13),(2,14),(2,15),(2,16),(2,17),(2,19),(2,20),(2,21);
+(2,1),(2,2),(2,3),(2,5),(2,6),(2,7),(2,9),(2,10),(2,11),(2,12),(2,13),(2,14),(2,15),(2,16),(2,17),(2,19),(2,20),(2,21),(2,25),(2,26);
 
 -- ENGINEER
 INSERT INTO sys_role_permission (role_id, permission_id) VALUES
-(3,1),(3,5),(3,9),(3,13),(3,14),(3,15),(3,18),(3,20);
+(3,1),(3,5),(3,9),(3,13),(3,14),(3,15),(3,18),(3,20),(3,25),(3,26);
 
 -- VIEWER
 INSERT INTO sys_role_permission (role_id, permission_id) VALUES
-(4,1),(4,5),(4,9),(4,11),(4,13),(4,15),(4,20),(4,21);
+(4,1),(4,5),(4,9),(4,11),(4,13),(4,15),(4,20),(4,21),(4,26);
 
 -- ---------- 站点(10) ----------
 INSERT INTO device_site (id, site_code, site_name, region, address, manager_name, manager_phone, status, created_at, updated_at) VALUES

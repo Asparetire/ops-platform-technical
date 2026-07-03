@@ -45,3 +45,5 @@ ops:
     metric-cron: "0 */30 * * * ?"
     alarm-enabled: true
     alarm-cron: "0 */1 * * * ?"
+  ai:
+    service-url: ${AI_SERVICE_URL:http://localhost:8001}

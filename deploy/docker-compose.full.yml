@@ -28,6 +28,26 @@ services:
     volumes:
       - ops_redis_data:/data
 
+  ai-knowledge:
+    build:
+      context: ../ai-knowledge-service
+      dockerfile: Dockerfile
+    container_name: ops-ai-knowledge
+    restart: unless-stopped
+    volumes:
+      - ops_chroma_data:/app/data
+      - ops_docs_data:/app/docs
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      CLAUDE_API_KEY: ${CLAUDE_API_KEY:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-claude-sonnet-4-6}
+      HF_HUB_DOWNLOAD_TIMEOUT: "60"
+    ports:
+      - "8001:8001"
+
   backend:
     build:
       context: ../backend/ops-platform-backend
@@ -38,6 +58,8 @@ services:
       mysql:
         condition: service_healthy
       redis:
+        condition: service_started
+      ai-knowledge:
         condition: service_started
     environment:
       SPRING_PROFILES_ACTIVE: prod
@@ -50,6 +72,7 @@ services:
       REDIS_PORT: 6379
       JWT_SECRET: ${JWT_SECRET:-change_me_to_a_long_random_string_at_least_32_chars}
       JWT_EXPIRATION: ${JWT_EXPIRATION:-86400000}
+      AI_SERVICE_URL: http://ai-knowledge:8001
     ports:
       - "8080:8080"
 
@@ -67,3 +90,5 @@ services:
 volumes:
   ops_mysql_data:
   ops_redis_data:
+  ops_chroma_data:
+  ops_docs_data:

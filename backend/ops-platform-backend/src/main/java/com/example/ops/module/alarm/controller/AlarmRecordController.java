@@ -8,6 +8,7 @@ import com.example.ops.module.alarm.dto.AlarmRecordQueryDTO;
 import com.example.ops.module.alarm.dto.CreateWorkOrderFromAlarmDTO;
 import com.example.ops.module.alarm.service.AlarmRecordService;
 import com.example.ops.module.alarm.vo.AlarmRecordVO;
+import com.example.ops.module.knowledge.vo.AiSuggestionVO;
 import com.example.ops.module.workorder.service.WorkOrderService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -68,5 +69,13 @@ public class AlarmRecordController {
     @AuditLog(module = "工单管理", action = "从告警创建工单")
     public Result<Long> createWorkOrder(@PathVariable Long id, @Valid @RequestBody CreateWorkOrderFromAlarmDTO dto) {
         return Result.success(workOrderService.createFromAlarm(id, dto));
+    }
+
+    @Operation(summary = "AI 故障处理建议")
+    @GetMapping("/{id}/ai-suggestion")
+    @PreAuthorize("hasAuthority('alarm:record:list')")
+    @AuditLog(module = "告警处理", action = "AI 故障处理建议")
+    public Result<AiSuggestionVO> aiSuggestion(@PathVariable Long id) {
+        return Result.success(alarmRecordService.getAiSuggestion(id));
     }
 }

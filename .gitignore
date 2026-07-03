@@ -32,3 +32,13 @@ id_ed25519
 
 # database local bind mounts
 deploy/mysql/data/
+
+# Maven cache (only used for local compile verification)
+.m2/
+
+# AI knowledge service runtime data
+ai-knowledge-service/.cache/
+ai-knowledge-service/data/
+ai-knowledge-service/docs/
+ai-knowledge-service/__pycache__/
+*.pyc

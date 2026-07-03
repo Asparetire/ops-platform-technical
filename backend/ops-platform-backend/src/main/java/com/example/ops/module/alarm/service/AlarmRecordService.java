@@ -4,6 +4,7 @@ import com.example.ops.common.page.PageResult;
 import com.example.ops.module.alarm.dto.AlarmCloseDTO;
 import com.example.ops.module.alarm.dto.AlarmRecordQueryDTO;
 import com.example.ops.module.alarm.vo.AlarmRecordVO;
+import com.example.ops.module.knowledge.vo.AiSuggestionVO;
 
 import java.util.List;
 import java.util.Map;
@@ -19,4 +20,5 @@ public interface AlarmRecordService {
     List<Map<String, Object>> siteAlarmRanking();
     Long countToday();
     Long countUnhandled();
+    AiSuggestionVO getAiSuggestion(Long id);
 }

@@ -23,6 +23,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'alarm/records', name: 'AlarmRecordList', component: () => import('@/views/alarm/AlarmRecordList.vue'), meta: { title: '告警记录', icon: 'BellFilled', permission: 'alarm:record:list' } },
       { path: 'work-orders', name: 'WorkOrderList', component: () => import('@/views/workorder/WorkOrderList.vue'), meta: { title: '工单管理', icon: 'Tickets', permission: 'workorder:list' } },
       { path: 'work-orders/:id', name: 'WorkOrderDetail', component: () => import('@/views/workorder/WorkOrderDetail.vue'), meta: { title: '工单详情', hidden: true } },
+      { path: 'knowledge', name: 'KnowledgeBase', component: () => import('@/views/knowledge/KnowledgeBase.vue'), meta: { title: 'AI 知识库', icon: 'Collection', permission: 'knowledge:query' } },
       { path: 'users', name: 'UserList', component: () => import('@/views/user/UserList.vue'), meta: { title: '用户管理', icon: 'User', permission: 'user:list' } },
       { path: 'audit-logs', name: 'AuditLogList', component: () => import('@/views/audit/AuditLogList.vue'), meta: { title: '操作审计', icon: 'Document', permission: 'audit:view' } }
     ]

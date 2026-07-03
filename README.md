@@ -1,17 +1,21 @@
 # 企业级设备运维与智能告警平台
 
-面向央国企设备运维场景,构建设备资产管理、监控数据接入、智能告警、故障工单流转、数据看板与操作审计一体化平台。
+面向央国企设备运维场景,构建设备资产管理、监控数据接入、智能告警、故障工单流转、数据看板、操作审计与 AI 运维知识库一体化平台。
 
 ## 业务闭环
 
 ```
 设备资产 -> 监控数据 -> 告警规则 -> 告警记录 -> 工单处理 -> 操作审计 -> 数据看板
+                                                  ↓
+                                            AI 知识库(RAG)
 ```
 
 ## 技术栈
 
-- **后端**:Java 17、Spring Boot 3.x、Spring Security、JWT、MyBatis-Plus、MySQL 8、Redis 7、Spring Scheduler、Knife4j
+- **后端**:Java 17、Spring Boot 3.x、Spring Security、JWT、MyBatis-Plus、MySQL 8、Redis 7、Spring Scheduler、Knife4j、RestTemplate
 - **前端**:Vue 3、Vite、TypeScript、Element Plus、Pinia、Vue Router、Axios、ECharts
+- **AI 服务**:Python 3.11、FastAPI、sentence-transformers (BAAI/bge-small-zh-v1.5)、ChromaDB、httpx
+- **LLM 提供方**:OpenAI 兼容(覆盖 OpenAI / DeepSeek / 通义千问)、Anthropic Claude
 - **部署**:Docker、Docker Compose、Nginx
 
 ## 仓库结构
@@ -20,9 +24,16 @@
 .
 ├── backend/ops-platform-backend      # Spring Boot 后端
 ├── frontend/ops-platform-frontend    # Vue3 前端
+├── ai-knowledge-service               # Python FastAPI RAG 服务
+│   ├── main.py                        # FastAPI 路由
+│   ├── providers/                     # LLM Provider 抽象(OpenAI / Claude)
+│   ├── embedding.py                   # sentence-transformers 封装
+│   ├── document_store.py              # ChromaDB 向量库
+│   ├── parser.py                      # PDF/MD/TXT 解析 + 递归切片
+│   └── sample-data/                   # 演示用设备维修手册
 ├── deploy
 │   ├── docker-compose.db.yml         # 开发阶段:仅 MySQL + Redis
-│   ├── docker-compose.full.yml       # 完整部署:前后端 + MySQL + Redis
+│   ├── docker-compose.full.yml       # 完整部署:前后端 + MySQL + Redis + AI 服务
 │   ├── nginx.conf
 │   └── mysql/init                    # 数据库初始化脚本
 │       ├── 01-schema.sql
@@ -88,7 +99,7 @@ docker compose -f deploy/docker-compose.full.yml up -d --build
 
 | 模块 | 说明 |
 | --- | --- |
-| 登录与权限 | JWT + RBAC,4 角色,接口级权限控制 |
+| 登录与权限 | JWT + RBAC,4 角色,26 权限,接口级权限控制 |
 | 站点管理 | 机房/变电站/基站等站点台账 |
 | 设备资产管理 | 设备 CRUD、分页筛选、逻辑删除、详情 |
 | 监控数据 | 模拟采集 6 类指标,定时生成 |
@@ -97,6 +108,22 @@ docker compose -f deploy/docker-compose.full.yml up -d --build
 | 工单流转 | 状态机校验,派单/处理/审核/驳回/取消,流转日志 |
 | 首页看板 | ECharts,设备/告警/工单统计与趋势 |
 | 操作审计 | AOP 注解 + 切面,敏感字段脱敏 |
+| AI 知识库 | 文档上传 → 切片 → embedding → ChromaDB → RAG 问答,告警详情一键 AI 处理建议 + 引用来源 |
+
+## AI 知识库配置
+
+AI 服务支持两套 LLM Provider,通过环境变量 `LLM_PROVIDER` 切换:
+
+| Provider | 覆盖 | 配置环境变量 |
+| --- | --- | --- |
+| `openai`(默认) | OpenAI / DeepSeek / 通义千问 OpenAI 兼容模式 | `OPENAI_API_KEY`、`OPENAI_BASE_URL`、`OPENAI_MODEL` |
+| `claude` | Anthropic Claude 4.x | `CLAUDE_API_KEY`、`CLAUDE_MODEL` |
+
+- **向量化**:统一使用本地 `BAAI/bge-small-zh-v1.5` 模型,与 chat provider 解耦,切换 chat 不影响检索
+- **降级**:LLM 未配置 key 时,`/api/knowledge/ask` 仍返回检索到的切片(无生成),保证功能可用
+- **国内下载加速**:`HF_ENDPOINT=https://hf-mirror.com` 已在 Dockerfile 中预设
+
+详细配置见 `.env.example`。
 
 ## 关键设计
 
@@ -117,10 +144,17 @@ docker compose -f deploy/docker-compose.full.yml up -d --build
 
 ## 版本
 
-当前版本:v0.2.0
+当前版本:v0.3.0
 
 ### 变更记录
 
+- **v0.3.0** — AI 运维知识库模块
+  - 新增 Python FastAPI 微服务 (`ai-knowledge-service`):PDF/MD/TXT 上传 → 递归切片 → embedding → ChromaDB 检索
+  - 双 LLM Provider:OpenAI 兼容 + Anthropic Claude,通过 `LLM_PROVIDER` 环境变量切换
+  - 向量化统一本地 `BAAI/bge-small-zh-v1.5`,与 chat provider 解耦
+  - Java 后端新增 `knowledge` 模块代理 Python 服务,告警详情接入「AI 故障处理建议」端点
+  - 前端新增 AI 知识库页面(上传/列表/问答/引用来源)与告警记录 AI 建议抽屉
+  - RBAC 新增 `knowledge:manage` / `knowledge:query` 两个权限
 - **v0.2.0** — 告警与工单状态联动修复
   - 告警/工单编号追加 6 位随机后缀,消除秒级唯一索引冲突
   - 禁止已关闭告警创建工单;工单创建后告警自动置处理中

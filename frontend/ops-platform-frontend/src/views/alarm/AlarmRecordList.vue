@@ -39,11 +39,12 @@
           <template #default="{ row }"><el-tag :type="statusTag(row.status)">{{ statusLabel(row.status) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="createdAt" label="发生时间" width="160"><template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template></el-table-column>
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column label="操作" width="290" fixed="right">
           <template #default="{ row }">
             <el-button link type="warning" @click="onHandle(row)" v-if="row.status === 'UNHANDLED' && authStore.hasPermission('alarm:record:handle')">处理</el-button>
             <el-button link type="success" @click="openClose(row)" v-if="row.status !== 'CLOSED' && authStore.hasPermission('alarm:record:handle')">关闭</el-button>
             <el-button link type="primary" @click="openCreateWorkOrder(row)" v-if="row.status !== 'CLOSED' && authStore.hasPermission('workorder:create')">创建工单</el-button>
+            <el-button link type="info" @click="openAiSuggestion(row)" v-if="authStore.hasPermission('alarm:record:list')">AI 建议</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -83,6 +84,50 @@
         <el-button type="primary" :loading="creatingWo" @click="onCreateWorkOrder">创建</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="aiVisible" title="AI 故障处理建议" size="640px" :close-on-click-modal="false">
+      <div v-loading="aiLoading" class="ai-drawer">
+        <el-alert type="info" :closable="false" show-icon>
+          <template #title>
+            <span style="font-weight: 600;">告警上下文</span>
+          </template>
+          <div class="ai-context">
+            <div>编号: {{ current.alarmNo }}</div>
+            <div>设备: {{ current.deviceName }} ({{ current.deviceCode }})</div>
+            <div>指标: {{ current.metricType }} = {{ current.metricValue }}</div>
+            <div>等级: {{ current.alarmLevel }}</div>
+            <div>内容: {{ current.alarmContent }}</div>
+          </div>
+        </el-alert>
+
+        <div v-if="aiAnswer" class="ai-answer-block">
+          <div class="ai-section-title">AI 处理建议<span v-if="aiProvider" class="ai-provider">({{ aiProvider }})</span></div>
+          <pre class="ai-answer-text">{{ aiAnswer }}</pre>
+        </div>
+
+        <div v-if="aiCitations.length > 0" class="ai-answer-block">
+          <div class="ai-section-title">引用来源</div>
+          <el-collapse>
+            <el-collapse-item
+              v-for="(c, i) in aiCitations"
+              :key="i"
+              :name="i"
+              :title="`[${i + 1}] ${c.docTitle} (相似度: ${formatScore(c.score)})`"
+            >
+              <div class="ai-citation-text">{{ c.chunkText }}</div>
+            </el-collapse-item>
+          </el-collapse>
+        </div>
+
+        <el-empty v-if="!aiLoading && !aiAnswer && !aiCitations.length" description="点击下方按钮获取 AI 处理建议" />
+      </div>
+      <template #footer>
+        <div style="flex: auto">
+          <el-button @click="aiVisible = false">关闭</el-button>
+          <el-button type="primary" :loading="aiLoading" @click="loadAiSuggestion">重新生成</el-button>
+        </div>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
@@ -92,6 +137,7 @@ import { useRouter } from 'vue-router'
 import { Search, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { pageAlarmRecords, handleAlarm, closeAlarm, createWorkOrderFromAlarm } from '@/api/alarm'
+import { getAlarmAiSuggestion } from '@/api/knowledge'
 import { listAllDevices } from '@/api/device'
 import { useAuthStore } from '@/stores/auth'
 import { formatDateTime } from '@/utils/format'
@@ -171,6 +217,52 @@ async function onCreateWorkOrder() {
   })
 }
 
+const aiVisible = ref(false)
+const aiLoading = ref(false)
+const aiAnswer = ref('')
+const aiCitations = ref<any[]>([])
+const aiProvider = ref('')
+
+function openAiSuggestion(row: any) {
+  Object.assign(current, row)
+  aiAnswer.value = ''
+  aiCitations.value = []
+  aiProvider.value = ''
+  aiVisible.value = true
+  loadAiSuggestion()
+}
+
+async function loadAiSuggestion() {
+  if (!current.id) return
+  aiLoading.value = true
+  aiAnswer.value = ''
+  aiCitations.value = []
+  aiProvider.value = ''
+  try {
+    const res: any = await getAlarmAiSuggestion(current.id)
+    aiAnswer.value = res.answer || '(无回答)'
+    aiCitations.value = res.citations || []
+    aiProvider.value = res.provider || ''
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+function formatScore(s: number | undefined) {
+  if (s === undefined || s === null) return '-'
+  return (s * 100).toFixed(1) + '%'
+}
+
 loadDevices()
 loadData()
 </script>
+
+<style scoped>
+.ai-drawer { padding: 0 4px; }
+.ai-context { margin-top: 4px; font-size: 13px; line-height: 1.8; }
+.ai-answer-block { margin-top: 16px; padding: 12px 16px; background: #f6f8fa; border-radius: 4px; }
+.ai-section-title { font-weight: 600; margin-bottom: 8px; }
+.ai-provider { margin-left: 8px; font-size: 12px; color: #888; font-weight: normal; }
+.ai-answer-text { white-space: pre-wrap; word-wrap: break-word; margin: 0; font-family: inherit; line-height: 1.6; }
+.ai-citation-text { white-space: pre-wrap; color: #555; line-height: 1.6; padding: 4px 0; }
+</style>

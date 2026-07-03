@@ -23,6 +23,7 @@ import com.example.ops.module.metric.entity.DeviceMetric;
 import com.example.ops.module.metric.mapper.DeviceMetricMapper;
 import com.example.ops.module.user.entity.SysUser;
 import com.example.ops.module.user.mapper.SysUserMapper;
+import com.example.ops.common.util.BusinessNoGenerator;
 import com.example.ops.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,7 +32,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -46,8 +46,6 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
     private final DeviceMetricMapper deviceMetricMapper;
     private final SysUserMapper sysUserMapper;
     private final DeviceAssetService deviceAssetService;
-
-    private static final DateTimeFormatter ALARM_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     @Override
     public PageResult<AlarmRecordVO> page(AlarmRecordQueryDTO query) {
@@ -160,7 +158,7 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
 
     private void createAlarm(DeviceAsset device, AlarmRule rule, DeviceMetric metric) {
         AlarmRecord record = new AlarmRecord();
-        record.setAlarmNo(CommonConstants.ALARM_NO_PREFIX + LocalDateTime.now().format(ALARM_NO_FMT));
+        record.setAlarmNo(BusinessNoGenerator.generate(CommonConstants.ALARM_NO_PREFIX));
         record.setDeviceId(device.getId());
         record.setRuleId(rule.getId());
         record.setAlarmLevel(rule.getAlarmLevel());

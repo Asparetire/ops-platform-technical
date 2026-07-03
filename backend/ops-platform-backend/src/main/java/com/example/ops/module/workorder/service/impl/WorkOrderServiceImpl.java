@@ -27,6 +27,7 @@ import com.example.ops.module.workorder.mapper.WorkOrderMapper;
 import com.example.ops.module.workorder.service.WorkOrderService;
 import com.example.ops.module.workorder.vo.WorkOrderLogVO;
 import com.example.ops.module.workorder.vo.WorkOrderVO;
+import com.example.ops.common.util.BusinessNoGenerator;
 import com.example.ops.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,7 +37,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -50,8 +50,6 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     private final AlarmRecordMapper alarmRecordMapper;
     private final DeviceAssetMapper deviceAssetMapper;
     private final SysUserMapper sysUserMapper;
-
-    private static final DateTimeFormatter ORDER_NO_FMT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     @Override
     public PageResult<WorkOrderVO> page(WorkOrderQueryDTO query) {
@@ -250,7 +248,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     }
 
     private String genOrderNo() {
-        return CommonConstants.WORK_ORDER_NO_PREFIX + LocalDateTime.now().format(ORDER_NO_FMT);
+        return BusinessNoGenerator.generate(CommonConstants.WORK_ORDER_NO_PREFIX);
     }
 
     private WorkOrderVO toVO(WorkOrder wo) {

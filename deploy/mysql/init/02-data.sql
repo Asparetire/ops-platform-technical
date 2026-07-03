@@ -95,7 +95,7 @@ INSERT INTO device_asset (id, device_code, device_name, device_type, site_id, st
 (22, 'NET-WH-001', '路由器-WH',     'NETWORK', 6, 'NORMAL', 'Cisco',     'ISR 4000',        '2022-10-01', 3, NOW(), NOW()),
 (23, 'SRV-HZ-001', '云节点服务器-HZ','SERVER', 7, 'NORMAL', 'Alibaba',   'ECS-物理机',      '2023-01-01', 3, NOW(), NOW()),
 (24, 'SW-HZ-001',  '核心交换机-HZ', 'SWITCH',  7, 'NORMAL', 'Huawei',    'CE6800',          '2023-01-01', 3, NOW(), NOW()),
-(25, 'PWR-NJ-001', '主变压器-NJ',   'POWER',   8, 'ALARM',  'ABB',       'TRS-500',         '2021-06-01', 3, NOW(), NOW()),
+(25, 'PWR-NJ-001', '主变压器-NJ',   'POWER',   8, 'NORMAL', 'ABB',       'TRS-500',         '2021-06-01', 3, NOW(), NOW()),
 (26, 'SEN-NJ-001', '电流传感-NJ',   'SENSOR',  8, 'NORMAL', 'Unknown',   'CT-300',          '2023-01-01', 3, NOW(), NOW()),
 (27, 'PWR-CQ-001', '配电柜-CQ',     'POWER',   10, 'NORMAL', 'ABB',      'MNS2',            '2021-09-01', 3, NOW(), NOW()),
 (28, 'SEN-CQ-001', '温度传感-CQ',   'SENSOR',  10, 'NORMAL', 'Unknown',  'TT-150',          '2023-01-01', 3, NOW(), NOW()),

@@ -8,6 +8,7 @@ import com.example.ops.common.page.PageResult;
 import com.example.ops.common.result.ResultCode;
 import com.example.ops.module.alarm.dto.CreateWorkOrderFromAlarmDTO;
 import com.example.ops.module.alarm.entity.AlarmRecord;
+import com.example.ops.module.alarm.enums.AlarmStatusEnum;
 import com.example.ops.module.alarm.mapper.AlarmRecordMapper;
 import com.example.ops.module.device.entity.DeviceAsset;
 import com.example.ops.module.device.mapper.DeviceAssetMapper;
@@ -104,6 +105,9 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     public Long createFromAlarm(Long alarmId, CreateWorkOrderFromAlarmDTO dto) {
         AlarmRecord alarm = alarmRecordMapper.selectById(alarmId);
         if (alarm == null) throw new BusinessException(ResultCode.NOT_FOUND, "告警不存在");
+        if (AlarmStatusEnum.CLOSED.equals(alarm.getStatus())) {
+            throw new BusinessException(ResultCode.CONFLICT, "已关闭告警不能创建工单");
+        }
         Long active = workOrderMapper.countActiveByAlarm(alarmId);
         if (active != null && active > 0) {
             throw new BusinessException(ResultCode.CONFLICT, "该告警已存在未关闭工单");
@@ -118,6 +122,13 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         wo.setStatus(WorkOrderStatusEnum.PENDING_ASSIGN.name());
         wo.setCreatorId(SecurityUtils.currentUserId());
         workOrderMapper.insert(wo);
+        // 联动:未处理告警置处理中,记录处理人
+        if (AlarmStatusEnum.UNHANDLED.equals(alarm.getStatus())) {
+            alarm.setStatus(AlarmStatusEnum.PROCESSING);
+            alarm.setHandledBy(SecurityUtils.currentUserId());
+            alarm.setHandledAt(LocalDateTime.now());
+            alarmRecordMapper.updateById(alarm);
+        }
         writeLog(wo.getId(), null, WorkOrderStatusEnum.PENDING_ASSIGN.name(), "创建工单",
                 "从告警 " + alarm.getAlarmNo() + " 创建");
         return wo.getId();

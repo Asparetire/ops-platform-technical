@@ -19,6 +19,12 @@ export function deleteKnowledgeDocument(docId: string) {
   return request.delete(`/api/knowledge/documents/${docId}`)
 }
 
+export function downloadKnowledgeDocument(docId: string) {
+  return request.get<Blob>(`/api/knowledge/documents/${docId}/download`, {
+    responseType: 'blob'
+  })
+}
+
 export function askKnowledge(data: { question: string; context?: string; topK?: number }) {
   return request.post('/api/knowledge/ask', data)
 }

@@ -31,15 +31,20 @@ import com.example.ops.module.workorder.service.WorkOrderService;
 import com.example.ops.module.workorder.vo.WorkOrderLogVO;
 import com.example.ops.module.workorder.vo.WorkOrderVO;
 import com.example.ops.common.util.BusinessNoGenerator;
+import com.example.ops.common.event.EventTypes;
+import com.example.ops.common.redis.RedisLockService;
+import com.example.ops.module.event.service.OutboxEventService;
 import com.example.ops.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -54,6 +59,8 @@ public class WorkOrderServiceImpl implements WorkOrderService {
     private final AlarmRecordService alarmRecordService;
     private final DeviceAssetMapper deviceAssetMapper;
     private final SysUserMapper sysUserMapper;
+    private final RedisLockService redisLockService;
+    private final OutboxEventService outboxEventService;
 
     @Override
     public PageResult<WorkOrderVO> page(WorkOrderQueryDTO query) {
@@ -100,41 +107,57 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         wo.setCreatorId(SecurityUtils.currentUserId());
         workOrderMapper.insert(wo);
         writeLog(wo.getId(), null, WorkOrderStatusEnum.PENDING_ASSIGN.name(), "创建工单", null);
+        appendWorkOrderEvent(EventTypes.WORK_ORDER_CREATED, wo, null);
         return wo.getId();
     }
 
     @Override
     @Transactional
     public Long createFromAlarm(Long alarmId, CreateWorkOrderFromAlarmDTO dto) {
-        AlarmRecord alarm = alarmRecordMapper.selectById(alarmId);
-        if (alarm == null) throw new BusinessException(ResultCode.NOT_FOUND, "告警不存在");
-        if (AlarmStatusEnum.CLOSED.equals(alarm.getStatus())) {
-            throw new BusinessException(ResultCode.CONFLICT, "已关闭告警不能创建工单");
+        RedisLockService.LockToken lock = redisLockService.tryLock(
+                "ops:lock:alarm-work-order:" + alarmId, Duration.ofSeconds(15));
+        if (lock == null) {
+            throw new BusinessException(ResultCode.CONFLICT, "该告警正在创建工单,请勿重复提交");
         }
-        Long active = workOrderMapper.countActiveByAlarm(alarmId);
-        if (active != null && active > 0) {
-            throw new BusinessException(ResultCode.CONFLICT, "该告警已存在未关闭工单");
+        try {
+            AlarmRecord alarm = alarmRecordMapper.selectById(alarmId);
+            if (alarm == null) throw new BusinessException(ResultCode.NOT_FOUND, "告警不存在");
+            if (AlarmStatusEnum.CLOSED.equals(alarm.getStatus())) {
+                throw new BusinessException(ResultCode.CONFLICT, "已关闭告警不能创建工单");
+            }
+            Long active = workOrderMapper.countActiveByAlarm(alarmId);
+            if (active != null && active > 0) {
+                throw new BusinessException(ResultCode.CONFLICT, "该告警已存在未关闭工单");
+            }
+            WorkOrder wo = new WorkOrder();
+            wo.setOrderNo(genOrderNo());
+            wo.setAlarmId(alarmId);
+            wo.setDeviceId(alarm.getDeviceId());
+            wo.setTitle(dto.getTitle());
+            wo.setDescription(dto.getDescription());
+            wo.setPriority(StringUtils.hasText(dto.getPriority()) ? dto.getPriority() : WorkOrderPriorityEnum.MEDIUM);
+            wo.setStatus(WorkOrderStatusEnum.PENDING_ASSIGN.name());
+            wo.setCreatorId(SecurityUtils.currentUserId());
+            try {
+                workOrderMapper.insert(wo);
+            } catch (DataIntegrityViolationException duplicate) {
+                throw new BusinessException(ResultCode.CONFLICT, "该告警已存在未关闭工单");
+            }
+            if (AlarmStatusEnum.UNHANDLED.equals(alarm.getStatus())) {
+                alarm.setStatus(AlarmStatusEnum.PROCESSING);
+                alarm.setHandledBy(SecurityUtils.currentUserId());
+                alarm.setHandledAt(LocalDateTime.now());
+                alarmRecordMapper.updateById(alarm);
+                outboxEventService.append(EventTypes.ALARM_STATUS_CHANGED, "AlarmRecord", alarm.getId(), Map.of(
+                        "alarmNo", alarm.getAlarmNo(), "deviceId", alarm.getDeviceId(), "status", alarm.getStatus()));
+            }
+            writeLog(wo.getId(), null, WorkOrderStatusEnum.PENDING_ASSIGN.name(), "创建工单",
+                    "从告警 " + alarm.getAlarmNo() + " 创建");
+            appendWorkOrderEvent(EventTypes.WORK_ORDER_CREATED, wo, null);
+            return wo.getId();
+        } finally {
+            redisLockService.unlock(lock);
         }
-        WorkOrder wo = new WorkOrder();
-        wo.setOrderNo(genOrderNo());
-        wo.setAlarmId(alarmId);
-        wo.setDeviceId(alarm.getDeviceId());
-        wo.setTitle(dto.getTitle());
-        wo.setDescription(dto.getDescription());
-        wo.setPriority(StringUtils.hasText(dto.getPriority()) ? dto.getPriority() : WorkOrderPriorityEnum.MEDIUM);
-        wo.setStatus(WorkOrderStatusEnum.PENDING_ASSIGN.name());
-        wo.setCreatorId(SecurityUtils.currentUserId());
-        workOrderMapper.insert(wo);
-        // 联动:未处理告警置处理中,记录处理人
-        if (AlarmStatusEnum.UNHANDLED.equals(alarm.getStatus())) {
-            alarm.setStatus(AlarmStatusEnum.PROCESSING);
-            alarm.setHandledBy(SecurityUtils.currentUserId());
-            alarm.setHandledAt(LocalDateTime.now());
-            alarmRecordMapper.updateById(alarm);
-        }
-        writeLog(wo.getId(), null, WorkOrderStatusEnum.PENDING_ASSIGN.name(), "创建工单",
-                "从告警 " + alarm.getAlarmNo() + " 创建");
-        return wo.getId();
     }
 
     @Override
@@ -146,6 +169,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         wo.setAssigneeId(dto.getAssigneeId());
         workOrderMapper.updateById(wo);
         writeLog(id, from, WorkOrderStatusEnum.PROCESSING.name(), "派单", dto.getRemark());
+        appendWorkOrderEvent(EventTypes.WORK_ORDER_STATUS_CHANGED, wo, from);
     }
 
     @Override
@@ -161,6 +185,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         wo.setProcessResult(dto.getProcessResult());
         workOrderMapper.updateById(wo);
         writeLog(id, from, WorkOrderStatusEnum.PENDING_REVIEW.name(), "提交处理结果", null);
+        appendWorkOrderEvent(EventTypes.WORK_ORDER_STATUS_CHANGED, wo, from);
     }
 
     @Override
@@ -182,6 +207,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         }
         writeLog(id, from, target.name(),
                 target == WorkOrderStatusEnum.CLOSED ? "审核通过" : "审核驳回", dto.getRemark());
+        appendWorkOrderEvent(EventTypes.WORK_ORDER_STATUS_CHANGED, wo, from);
     }
 
     private void closeLinkedAlarm(Long alarmId, String orderNo) {
@@ -200,6 +226,7 @@ public class WorkOrderServiceImpl implements WorkOrderService {
         transit(wo, WorkOrderStatusEnum.CANCELLED);
         workOrderMapper.updateById(wo);
         writeLog(id, from, WorkOrderStatusEnum.CANCELLED.name(), "取消工单", remark);
+        appendWorkOrderEvent(EventTypes.WORK_ORDER_STATUS_CHANGED, wo, from);
     }
 
     @Override
@@ -275,6 +302,16 @@ public class WorkOrderServiceImpl implements WorkOrderService {
 
     private String genOrderNo() {
         return BusinessNoGenerator.generate(CommonConstants.WORK_ORDER_NO_PREFIX);
+    }
+
+    private void appendWorkOrderEvent(String eventType, WorkOrder wo, String fromStatus) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("orderNo", wo.getOrderNo());
+        payload.put("deviceId", wo.getDeviceId());
+        payload.put("alarmId", wo.getAlarmId());
+        payload.put("fromStatus", fromStatus);
+        payload.put("status", wo.getStatus());
+        outboxEventService.append(eventType, "WorkOrder", wo.getId(), payload);
     }
 
     private WorkOrderVO toVO(WorkOrder wo) {

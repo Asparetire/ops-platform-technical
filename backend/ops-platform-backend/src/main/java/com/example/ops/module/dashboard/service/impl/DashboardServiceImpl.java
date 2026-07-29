@@ -7,7 +7,9 @@ import com.example.ops.module.dashboard.vo.SummaryVO;
 import com.example.ops.module.device.entity.DeviceAsset;
 import com.example.ops.module.device.mapper.DeviceAssetMapper;
 import com.example.ops.module.workorder.service.WorkOrderService;
+import com.example.ops.common.cache.CacheNames;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -23,6 +25,7 @@ public class DashboardServiceImpl implements DashboardService {
     private final WorkOrderService workOrderService;
 
     @Override
+    @Cacheable(cacheNames = CacheNames.DASHBOARD_SUMMARY, key = "'all'", sync = true)
     public SummaryVO summary() {
         Long total = deviceAssetMapper.selectCount(null);
         Long normal = deviceAssetMapper.selectCount(new LambdaQueryWrapper<DeviceAsset>().eq(DeviceAsset::getStatus, "NORMAL"));
@@ -45,27 +48,32 @@ public class DashboardServiceImpl implements DashboardService {
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.DASHBOARD_ALARM_TREND, key = "'all'", sync = true)
     public List<Map<String, Object>> alarmTrend() {
         List<Map<String, Object>> raw = alarmRecordService.levelStats7d();
         return raw;
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.DASHBOARD_DEVICE_STATUS, key = "'all'", sync = true)
     public List<Map<String, Object>> deviceStatus() {
         return deviceAssetMapper.countByStatus();
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.DASHBOARD_DEVICE_TYPE, key = "'all'", sync = true)
     public List<Map<String, Object>> deviceType() {
         return deviceAssetMapper.countByType();
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.DASHBOARD_WORK_ORDER_STATUS, key = "'all'", sync = true)
     public List<Map<String, Object>> workOrderStatus() {
         return workOrderService.statusStats();
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.DASHBOARD_SITE_ALARM_RANKING, key = "'all'", sync = true)
     public List<Map<String, Object>> siteAlarmRanking() {
         return alarmRecordService.siteAlarmRanking();
     }

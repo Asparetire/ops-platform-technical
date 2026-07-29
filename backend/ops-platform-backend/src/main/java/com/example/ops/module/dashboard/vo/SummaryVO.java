@@ -2,9 +2,13 @@ package com.example.ops.module.dashboard.vo;
 
 import lombok.Builder;
 import lombok.Data;
+import lombok.AllArgsConstructor;
+import lombok.NoArgsConstructor;
 
 @Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class SummaryVO {
     private Long deviceTotal;
     private Long deviceNormal;

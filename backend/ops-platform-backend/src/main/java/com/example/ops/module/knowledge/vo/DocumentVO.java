@@ -1,21 +1,23 @@
 package com.example.ops.module.knowledge.vo;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import lombok.Data;
 
 import java.time.LocalDateTime;
 
 @Data
 public class DocumentVO {
-    @JsonProperty("doc_id")
+    @JsonAlias("doc_id")
     private String docId;
     private String title;
-    @JsonProperty("file_name")
+    @JsonAlias("file_name")
     private String fileName;
-    @JsonProperty("file_type")
+    @JsonAlias("file_type")
     private String fileType;
-    @JsonProperty("chunk_count")
+    @JsonAlias("chunk_count")
     private Integer chunkCount;
-    @JsonProperty("created_at")
+    private Long fileSize;
+    private String storageProvider;
+    @JsonAlias("created_at")
     private LocalDateTime createdAt;
 }

@@ -1,5 +1,8 @@
 FROM maven:3.9-eclipse-temurin-17 AS builder
 WORKDIR /build
+ARG MAVEN_MIRROR_URL=https://maven.aliyun.com/repository/public
+ENV MAVEN_MIRROR_URL=${MAVEN_MIRROR_URL}
+COPY maven-settings.xml /root/.m2/settings.xml
 COPY pom.xml .
 RUN mvn dependency:go-offline -B
 COPY src ./src

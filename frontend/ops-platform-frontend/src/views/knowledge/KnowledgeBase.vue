@@ -20,11 +20,15 @@
         <el-table-column prop="fileName" label="文件名" min-width="160" show-overflow-tooltip />
         <el-table-column prop="fileType" label="类型" width="80" align="center" />
         <el-table-column prop="chunkCount" label="切片数" width="100" align="center" />
+        <el-table-column prop="fileSize" label="文件大小" width="110" align="center">
+          <template #default="{ row }">{{ formatFileSize(row.fileSize) }}</template>
+        </el-table-column>
         <el-table-column prop="createdAt" label="上传时间" width="170">
           <template #default="{ row }">{{ formatDateTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="100" fixed="right">
+        <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="onDownload(row)">下载</el-button>
             <el-button
               v-if="authStore.hasPermission('knowledge:manage')"
               link
@@ -88,6 +92,7 @@ import {
   uploadKnowledgeDocument,
   listKnowledgeDocuments,
   deleteKnowledgeDocument,
+  downloadKnowledgeDocument,
   askKnowledge
 } from '@/api/knowledge'
 import { useAuthStore } from '@/stores/auth'
@@ -138,6 +143,16 @@ async function onDelete(row: any) {
   await loadDocs()
 }
 
+async function onDownload(row: any) {
+  const blob = await downloadKnowledgeDocument(row.docId)
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = row.fileName
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 async function onAsk() {
   if (!question.value.trim()) {
     ElMessage.warning('请输入问题')
@@ -160,6 +175,13 @@ async function onAsk() {
 function formatScore(s: number | undefined) {
   if (s === undefined || s === null) return '-'
   return (s * 100).toFixed(1) + '%'
+}
+
+function formatFileSize(size: number | undefined) {
+  if (!size) return '-'
+  if (size < 1024) return `${size} B`
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${(size / 1024 / 1024).toFixed(1)} MB`
 }
 
 loadDocs()

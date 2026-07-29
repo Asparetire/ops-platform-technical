@@ -1,6 +1,6 @@
 package com.example.ops.module.knowledge.vo;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import lombok.Data;
 
 import java.util.List;
@@ -13,9 +13,9 @@ public class AiSuggestionVO {
 
     @Data
     public static class Citation {
-        @JsonProperty("doc_title")
+        @JsonAlias("doc_title")
         private String docTitle;
-        @JsonProperty("chunk_text")
+        @JsonAlias("chunk_text")
         private String chunkText;
         private Double score;
     }

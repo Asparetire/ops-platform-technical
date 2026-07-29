@@ -12,7 +12,7 @@
 
 ## 技术栈
 
-- **后端**:Java 17、Spring Boot 3.x、Spring Security、JWT、MyBatis-Plus、MySQL 8、Redis 7、Spring Scheduler、Knife4j、RestTemplate
+- **后端**:Java 17、Spring Boot 3.x、Spring Security、JWT、MyBatis-Plus、MySQL 8、Redis 7、Spring Kafka、MinIO SDK、Spring Scheduler、Knife4j
 - **前端**:Vue 3、Vite、TypeScript、Element Plus、Pinia、Vue Router、Axios、ECharts
 - **AI 服务**:Python 3.11、FastAPI、sentence-transformers (BAAI/bge-small-zh-v1.5)、ChromaDB、httpx
 - **LLM 提供方**:OpenAI 兼容(覆盖 OpenAI / DeepSeek / 通义千问)、Anthropic Claude
@@ -32,12 +32,13 @@
 │   ├── parser.py                      # PDF/MD/TXT 解析 + 递归切片
 │   └── sample-data/                   # 演示用设备维修手册
 ├── deploy
-│   ├── docker-compose.db.yml         # 开发阶段:仅 MySQL + Redis
-│   ├── docker-compose.full.yml       # 完整部署:前后端 + MySQL + Redis + AI 服务
+│   ├── docker-compose.db.yml         # 开发依赖:MySQL + Redis + Kafka + MinIO
+│   ├── docker-compose.full.yml       # 完整部署:7 个服务一键编排
 │   ├── nginx.conf
 │   └── mysql/init                    # 数据库初始化脚本
 │       ├── 01-schema.sql
-│       └── 02-data.sql
+│       ├── 02-data.sql
+│       └── 03-middleware.sql         # Outbox、知识文档元数据与并发唯一约束
 ├── docs                              # 设计文档
 ├── scripts
 ├── .gitignore
@@ -47,13 +48,22 @@
 
 ## 本地开发
 
-### 1. 启动数据库
+### 1. 启动基础设施
 
 ```bash
 docker compose -f deploy/docker-compose.db.yml up -d
 ```
 
 首次启动会自动执行 `deploy/mysql/init/` 下的建表与演示数据脚本。
+
+基础设施地址：MySQL `3306`、Redis `6379`、Kafka `9092`、MinIO API `9000`、MinIO Console <http://localhost:9001>。
+
+已有 MySQL 数据卷不会重复执行初始化脚本，升级 v0.4.0 时需执行：
+
+```bash
+docker exec ops-mysql mysql -uops_user -pops_pass ops_platform \
+  -e "source /docker-entrypoint-initdb.d/03-middleware.sql"
+```
 
 ### 2. 启动后端
 
@@ -93,7 +103,7 @@ cp .env.example .env   # 按需修改
 docker compose -f deploy/docker-compose.full.yml up -d --build
 ```
 
-访问 <http://localhost> 即可使用完整系统。
+访问 <http://localhost> 即可使用完整系统；MinIO 管理台位于 <http://localhost:9001>。
 
 ## 核心模块
 
@@ -106,9 +116,9 @@ docker compose -f deploy/docker-compose.full.yml up -d --build
 | 告警规则 | 按设备类型 + 指标 + 阈值配置,支持启停 |
 | 告警记录 | 自动扫描触发、去重、处理、关闭、设备状态恢复 |
 | 工单流转 | 状态机校验,派单/处理/审核/驳回/取消,流转日志 |
-| 首页看板 | ECharts,设备/告警/工单统计与趋势 |
+| 首页看板 | ECharts + Redis Cache,设备/告警/工单统计与趋势 |
 | 操作审计 | AOP 注解 + 切面,敏感字段脱敏 |
-| AI 知识库 | 文档上传 → 切片 → embedding → ChromaDB → RAG 问答,告警详情一键 AI 处理建议 + 引用来源 |
+| AI 知识库 | MinIO 原件 + MySQL 元数据 + ChromaDB 向量索引,RAG 问答与告警 AI 建议 |
 
 ## AI 知识库配置
 
@@ -131,6 +141,10 @@ AI 服务支持两套 LLM Provider,通过环境变量 `LLM_PROVIDER` 切换:
 - **设备状态恢复**:关闭告警后检查该设备是否还有未关闭告警,无则恢复 NORMAL
 - **工单状态机**:所有状态变更集中在 Service 层校验,拒绝非法流转
 - **幂等**:一个告警最多关联一个未关闭工单
+- **Redis**:看板 Cache Aside 缓存、告警扫描分布式锁、告警转工单并发锁、Kafka 消费幂等
+- **Kafka**:业务事务写 Outbox,定时 Relay 可靠投递领域事件,消费者异步刷新看板缓存
+- **MinIO**:保存维修手册原文件,支持权限校验后的下载和删除;向量库仅保存检索索引
+- **并发兜底**:Redis 不可用时退化到 MySQL 生成列唯一约束,防止活动告警/工单重复
 - **审计脱敏**:对 password/token/phone 等字段脱敏后落库
 
 详见 `docs/technical-design.md` 与 `docs/development-plan.md`。
@@ -141,12 +155,21 @@ AI 服务支持两套 LLM Provider,通过环境变量 `LLM_PROVIDER` 切换:
 - [开发流程与版本规划](docs/development-plan.md)
 - [数据库设计](docs/database-design.md)
 - [接口设计](docs/api-design.md)
+- [面试讲解指南](docs/interview-guide.md)
 
 ## 版本
 
-当前版本:v0.3.0
+当前版本:v0.4.0
 
 ### 变更记录
+
+- **v0.4.0** — Java 中间件与可靠事件架构
+  - Redis 缓存 6 类看板数据,通过 Kafka 领域事件主动失效并保留 60 秒 TTL 兜底
+  - Redis `SET NX + Lua` 实现告警扫描和告警转工单分布式锁,Redis 故障时由数据库唯一约束兜底
+  - Kafka 3.9 KRaft + Transactional Outbox,可靠投递告警、工单和知识文档领域事件
+  - MinIO 保存知识库原件,MySQL 保存文档元数据,ChromaDB 专注向量索引,新增文档下载
+  - Docker Compose 扩展为 MySQL、Redis、Kafka、MinIO、Spring Boot、FastAPI、Vue/Nginx 7 个服务
+  - 新增 Kafka 领域事件序列化测试,后端测试总数扩展为 18 项;前后端生产构建通过
 
 - **v0.3.0** — AI 运维知识库模块
   - 新增 Python FastAPI 微服务 (`ai-knowledge-service`):PDF/MD/TXT 上传 → 递归切片 → embedding → ChromaDB 检索

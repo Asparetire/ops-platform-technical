@@ -15,10 +15,13 @@ import com.example.ops.module.site.entity.DeviceSite;
 import com.example.ops.module.site.mapper.DeviceSiteMapper;
 import com.example.ops.module.user.entity.SysUser;
 import com.example.ops.module.user.mapper.SysUserMapper;
+import com.example.ops.common.event.EventTypes;
+import com.example.ops.module.event.service.OutboxEventService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Collections;
 import java.util.List;
@@ -33,6 +36,7 @@ public class DeviceAssetServiceImpl implements DeviceAssetService {
     private final DeviceAssetMapper deviceAssetMapper;
     private final DeviceSiteMapper deviceSiteMapper;
     private final SysUserMapper sysUserMapper;
+    private final OutboxEventService outboxEventService;
 
     @Override
     public PageResult<DeviceAssetVO> page(DeviceAssetQueryDTO query) {
@@ -80,6 +84,7 @@ public class DeviceAssetServiceImpl implements DeviceAssetService {
     }
 
     @Override
+    @Transactional
     public DeviceAssetVO create(DeviceAssetDTO dto) {
         if (existsByCode(dto.getDeviceCode(), null)) {
             throw new BusinessException(ResultCode.CONFLICT, "设备编号已存在");
@@ -88,10 +93,12 @@ public class DeviceAssetServiceImpl implements DeviceAssetService {
         BeanUtils.copyProperties(dto, device);
         if (!StringUtils.hasText(device.getStatus())) device.setStatus("NORMAL");
         deviceAssetMapper.insert(device);
+        appendDeviceEvent(device, "CREATED");
         return get(device.getId());
     }
 
     @Override
+    @Transactional
     public DeviceAssetVO update(Long id, DeviceAssetDTO dto) {
         DeviceAsset device = deviceAssetMapper.selectById(id);
         if (device == null) {
@@ -102,22 +109,27 @@ public class DeviceAssetServiceImpl implements DeviceAssetService {
         }
         BeanUtils.copyProperties(dto, device);
         deviceAssetMapper.updateById(device);
+        appendDeviceEvent(device, "UPDATED");
         return get(id);
     }
 
     @Override
+    @Transactional
     public void delete(Long id) {
         DeviceAsset device = deviceAssetMapper.selectById(id);
         if (device == null) throw new BusinessException(ResultCode.NOT_FOUND, "设备不存在");
         deviceAssetMapper.deleteById(id);
+        appendDeviceEvent(device, "DELETED");
     }
 
     @Override
+    @Transactional
     public void updateStatus(Long id, String status) {
         DeviceAsset device = deviceAssetMapper.selectById(id);
         if (device == null) throw new BusinessException(ResultCode.NOT_FOUND, "设备不存在");
         device.setStatus(status);
         deviceAssetMapper.updateById(device);
+        appendDeviceEvent(device, "STATUS_CHANGED");
     }
 
     @Override
@@ -134,6 +146,13 @@ public class DeviceAssetServiceImpl implements DeviceAssetService {
         LambdaQueryWrapper<DeviceAsset> w = new LambdaQueryWrapper<DeviceAsset>().eq(DeviceAsset::getDeviceCode, code);
         if (excludeId != null) w.ne(DeviceAsset::getId, excludeId);
         return deviceAssetMapper.selectCount(w) > 0;
+    }
+
+    private void appendDeviceEvent(DeviceAsset device, String operation) {
+        outboxEventService.append(EventTypes.DEVICE_CHANGED, "DeviceAsset", device.getId(), Map.of(
+                "deviceCode", device.getDeviceCode(),
+                "status", device.getStatus(),
+                "operation", operation));
     }
 
     private DeviceAssetVO toVO(DeviceAsset device) {

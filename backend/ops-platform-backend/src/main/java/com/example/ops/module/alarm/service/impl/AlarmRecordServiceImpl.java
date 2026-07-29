@@ -28,11 +28,14 @@ import com.example.ops.module.metric.mapper.DeviceMetricMapper;
 import com.example.ops.module.user.entity.SysUser;
 import com.example.ops.module.user.mapper.SysUserMapper;
 import com.example.ops.common.util.BusinessNoGenerator;
+import com.example.ops.common.event.EventTypes;
+import com.example.ops.module.event.service.OutboxEventService;
 import com.example.ops.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -51,6 +54,7 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
     private final SysUserMapper sysUserMapper;
     private final DeviceAssetService deviceAssetService;
     private final KnowledgeService knowledgeService;
+    private final OutboxEventService outboxEventService;
 
     @Override
     public PageResult<AlarmRecordVO> page(AlarmRecordQueryDTO query) {
@@ -93,6 +97,7 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
         record.setHandledBy(SecurityUtils.currentUserId());
         record.setHandledAt(LocalDateTime.now());
         alarmRecordMapper.updateById(record);
+        appendAlarmEvent(EventTypes.ALARM_STATUS_CHANGED, record);
     }
 
     @Override
@@ -110,6 +115,7 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
             record.setHandledAt(LocalDateTime.now());
         }
         alarmRecordMapper.updateById(record);
+        appendAlarmEvent(EventTypes.ALARM_STATUS_CHANGED, record);
 
         // 关闭后检查设备是否还有未关闭告警,没有则恢复正常
         Long active = alarmRecordMapper.countActiveByDevice(record.getDeviceId());
@@ -153,8 +159,13 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
                 Long active = alarmRecordMapper.countActiveByDeviceAndRule(device.getId(), rule.getId());
                 if (active != null && active > 0) continue;
 
-                createAlarm(device, rule, latest);
-                created++;
+                try {
+                    createAlarm(device, rule, latest);
+                    created++;
+                } catch (DataIntegrityViolationException duplicate) {
+                    log.debug("并发扫描命中数据库告警去重约束: deviceId={}, ruleId={}",
+                            device.getId(), rule.getId());
+                }
             }
         }
         if (created > 0) log.info("[告警扫描] 新增告警 {} 条", created);
@@ -176,10 +187,19 @@ public class AlarmRecordServiceImpl implements AlarmRecordService {
                 rule.getRuleName(), rule.getOperator(), rule.getThreshold(),
                 metric.getUnit() == null ? "" : metric.getUnit()));
         alarmRecordMapper.insert(record);
+        appendAlarmEvent(EventTypes.ALARM_CREATED, record);
         // 更新设备状态为告警
         if (!"ALARM".equals(device.getStatus())) {
             deviceAssetService.updateStatus(device.getId(), "ALARM");
         }
+    }
+
+    private void appendAlarmEvent(String eventType, AlarmRecord record) {
+        outboxEventService.append(eventType, "AlarmRecord", record.getId(), Map.of(
+                "alarmNo", record.getAlarmNo(),
+                "deviceId", record.getDeviceId(),
+                "ruleId", record.getRuleId(),
+                "status", record.getStatus()));
     }
 
     @Override
